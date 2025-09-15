@@ -17,31 +17,25 @@
 #include "Arduino.h"
 #include "bme68xLibrary.h"
 #include "commMux.h"
-
-#include <SdFat.h>
 #include <Esp.h>
-#include <RTClib.h>
+#include <log_serial.h>
+#include <sensor_manager.h>
 
 /* Macros used in BME68x_datalogger module */
 #define N_KIT_SENS 8
-#define SD_PIN_CS 33
 #define PANIC_LED LED_BUILTIN
 #define PANIC_DUR 1000
 /* measurement duration */
 #define MEAS_DUR 140
-#define LOG_FILE_NAME "/BME688_Datalogger_Log.csv"
+#define NEW_GAS_MEAS (BME68X_GASM_VALID_MSK | BME68X_HEAT_STAB_MSK | BME68X_NEW_DATA_MSK)
 
 /* Declaration of variables */
 Bme68x bme[N_KIT_SENS];
 commMux commSetup[N_KIT_SENS];
-uint8_t lastMeasindex[N_KIT_SENS] = {0};
 bme68xData sensorData[N_KIT_SENS] = {0};
-String logHeader;
 uint32_t lastLogged = 0;
 
-static SdFat sd;
 
-#define MEAS_DUR 1500
 /*!
  * @brief Configuring the sensor with digital pin 13 as
  * an output and toggles it at one second pace
@@ -78,90 +72,37 @@ void setup(void) {
       Serial.println("Initializing sensor " + String(i) + " failed with error " + bme[i].statusString());
       panicLeds();
     }
+    
   }
 
-  /* Setting the default heater profile configuration */
   for (uint8_t i = 0; i < N_KIT_SENS; i++) {
-    bme[i].setTPH();
-
-    /* Heater temperature in degree Celsius as per the suggested heater profile
-     */
-    // uint16_t tempProf[10] = {320, 100, 100, 100, 200, 200, 200, 320, 320, 320};
-    // /* Multiplier to the shared heater duration */
-    // uint16_t mulProf[10] = {5, 2, 10, 30, 5, 5, 5, 5, 5, 5};
-    // /* Shared heating duration in milliseconds */
-    // uint16_t sharedHeatrDur =
-    //     MEAS_DUR - (bme[i].getMeasDur(BME68X_PARALLEL_MODE) / INT64_C(1000));
-
-    // bme[i].setHeaterProf(tempProf, mulProf, sharedHeatrDur, 10);
-
-    // /* Parallel mode of sensor operation */
-    // bme[i].setOpMode(BME68X_PARALLEL_MODE);
-
-	// bme[i].setHeaterProf(200, 400);
-	bme[i].setHeaterProf(320, 1200);
-	bme[i].setOpMode(BME68X_FORCED_MODE);
-	
+    setParallelMode(bme[i]);
   }
+
 }
 
 void loop(void) {
-  uint8_t nFieldsLeft = 0;
-  int16_t indexDiff;
-  bool newLogdata = false;
-  
-  bme68xData data;
+    uint8_t nFieldsLeft = 0;
+    if ((millis() - lastLogged) >= MEAS_DUR) {
+      lastLogged = millis();
+      for (uint8_t i = 0; i < N_KIT_SENS; i++) {
 
-	
-  
-  /* Control loop for data acquisition - checks if the data is available */
-  //if ((millis() - lastLogged) >= MEAS_DUR) {
-	
-    //lastLogged = millis();
-    for (uint8_t i = 0; i < N_KIT_SENS; i++) {
-		bme[i].setOpMode(BME68X_FORCED_MODE);
-		// delayMicroseconds(bme[i].getMeasDur());
-		delay(MEAS_DUR);
-		
-		// delay(1000);
-      if (bme[i].fetchData()) {
-		  
-          	bme[i].getData(sensorData[i]);
-			Serial.print(bme[i].getUniqueId());
-			Serial.print(",");
-			Serial.print(i + 1);
-			Serial.print(",");
-		  	Serial.print(millis());
-			Serial.print(",");
-			Serial.print(sensorData[i].gas_index);
-			Serial.print(",");
-			Serial.print(sensorData[i].meas_index);
-			Serial.print(",");
-			Serial.print(sensorData[i].temperature);
-			Serial.print(",");
-			Serial.print(sensorData[i].pressure);
-			Serial.print(",");
-			Serial.print(sensorData[i].humidity);
-			Serial.print(",");
-			Serial.print(sensorData[i].gas_resistance);
-			Serial.print(",");
-			Serial.print(String(sensorData[i].status, HEX));
-			Serial.println("");
-         
-        
+        if (bme[i].fetchData()) {
+            bme68xData data;
+            
+            do {
+                nFieldsLeft = bme[i].getData(sensorData[i]);
+                if(sensorData[i].status == NEW_GAS_MEAS){
+                  logSerial(sensorData[i], sensorData[i].gas_index, bme[i].getUniqueId(), 0.0f);      
+                }   
+                
+            } while (nFieldsLeft);
+        }
       }
-	  
     }
-//  }
 
-  if (newLogdata) {
-    newLogdata = false;
-
-    digitalWrite(PANIC_LED, HIGH);
     
-    // appendFile(logHeader);
-    logHeader = "";
 
-    digitalWrite(PANIC_LED, LOW);
-  }
+
 }
+
