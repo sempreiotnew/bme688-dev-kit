@@ -5,5 +5,6 @@ void setForcedMode(Bme68x& bme);
 void setForcedModeHeat(Bme68x& bme);
 void setParallelMode(Bme68x& bme);
 void setSleepMode(Bme68x& bme);
+void setForcedModeParameters(Bme68x& bme, uint8_t osTemp, uint8_t osPres, uint8_t osHum);
 void setParallelModeHP354(Bme68x& bme);
 void setParallelModeHP501(Bme68x& bme);

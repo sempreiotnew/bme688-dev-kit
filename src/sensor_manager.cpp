@@ -18,6 +18,12 @@ void setForcedModeHeat(Bme68x& bme) {
     bme.setOpMode(BME68X_FORCED_MODE);
 }
 
+void setForcedModeParameters(Bme68x& bme, uint8_t osTemp, uint8_t osPres, uint8_t osHum) {
+    bme.setTPH(osTemp, osPres, osHum); // T,H,P oversampling
+    bme.setHeaterProf(350, 800); // heater temp 300°C, 100ms
+    bme.setOpMode(BME68X_FORCED_MODE);
+}
+
 
 // Parallel mode: multiple steps heater profile
 void setParallelMode(Bme68x& bme) {
@@ -32,11 +38,11 @@ void setParallelMode(Bme68x& bme) {
     // static uint16_t tempProf[] = {150, 320, 100, 300, 150, 150};
     // static uint16_t durProf[]  = {30, 10, 10, 10, 10, 10};
     bme.setTPH();
-    static uint16_t tempProf[] = {200, 320, 100, 300, 200, 150};
-    static uint16_t mulProf[]  = {30, 5, 5, 5, 5, 5};
+    static uint16_t tempProf[] = {150, 320, 100, 300, 150};
+    static uint16_t mulProf[]  = {30, 5, 5, 5, 5};
     
     uint16_t sharedHeatrDur = 140 - (bme.getMeasDur(BME68X_PARALLEL_MODE) / 1000);
-    bme.setHeaterProf(tempProf, mulProf, sharedHeatrDur, 6); // 5-step heater profile
+    bme.setHeaterProf(tempProf, mulProf, sharedHeatrDur, 5); // 5-step heater profile
     
     bme.setOpMode(BME68X_PARALLEL_MODE);
 }

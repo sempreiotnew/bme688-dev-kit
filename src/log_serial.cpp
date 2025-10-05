@@ -1,7 +1,9 @@
 #include "bme68xLibrary.h"
 
-void logSerial(bme68xData data, uint16_t step, uint32_t id, float drop_percent){
+void logSerial(bme68xData data, uint16_t step, uint32_t id, uint8_t index, float drop_percent){
     Serial.print(id);
+    Serial.print(",");
+    Serial.print(index);
     Serial.print(",");
     Serial.print(millis());
     Serial.print(",");

@@ -1,19 +1,3 @@
-/**
- *
- * Copyright (C) 2021 Bosch Sensortec GmbH
- *
- * SPDX-License-Identifier: BSD-3-Clause
- *
- */
-
-/**
- * bme688_dev_kit.ino :
- * This is an example to log data using the BME688 development 
- * kit which has been designed to work with Adafruit ESP32 Feather Board
- * For more information visit :
- * https://www.bosch-sensortec.com/software-tools/software/bme688-software/
- */
-
 #include "Arduino.h"
 #include "bme68xLibrary.h"
 #include "commMux.h"
@@ -49,10 +33,6 @@ static void panicLeds(void) {
   }
 }
 
-/**
- * @brief Initializes the sensor and hardware settings
- * Initializes the SD card module
- */
 void setup(void) {
   Serial.begin(115200);
   /* Initiate SPI communication  */
@@ -61,7 +41,7 @@ void setup(void) {
   pinMode(PANIC_LED, OUTPUT);
   delay(100);
 
-  Serial.println("id,index,millis,gas_index,mes_index,temperature,pressure,humidity,gas_resistance,status");
+  Serial.println("id,millis,gas_index,mes_index,temperature,pressure,humidity,gas_resistance,status");
 
   /* Communication interface set for all the 8 sensors in the development kit */
   for (uint8_t i = 0; i < N_KIT_SENS; i++) {
@@ -76,33 +56,34 @@ void setup(void) {
   }
 
   for (uint8_t i = 0; i < N_KIT_SENS; i++) {
-    setParallelMode(bme[i]);
+    setForcedModeParameters(bme[i], BME68X_OS_1X, BME68X_OS_1X, BME68X_OS_1X);
   }
 
 }
 
 void loop(void) {
     uint8_t nFieldsLeft = 0;
+
     if ((millis() - lastLogged) >= MEAS_DUR) {
-      lastLogged = millis();
-      for (uint8_t i = 0; i < N_KIT_SENS; i++) {
+        digitalWrite(PANIC_LED, HIGH);
+        lastLogged = millis();
 
-        if (bme[i].fetchData()) {
-            bme68xData data;
-            
-            do {
-                nFieldsLeft = bme[i].getData(sensorData[i]);
-                if(sensorData[i].status == NEW_GAS_MEAS){
-                  logSerial(sensorData[i], sensorData[i].gas_index, bme[i].getUniqueId(), 0.0f);      
-                }   
-                
-            } while (nFieldsLeft);
+        for (uint8_t i = 0; i < N_KIT_SENS; i++) {
+            // Trigger one forced-mode measurement
+            bme[i].setOpMode(BME68X_FORCED_MODE);
+
+            if (bme[i].fetchData()) {
+                do {
+                    nFieldsLeft = bme[i].getData(sensorData[i]);
+                    if (sensorData[i].status == NEW_GAS_MEAS) {
+                        logSerial(sensorData[i], sensorData[i].gas_index,
+                                  bme[i].getUniqueId(), i, 0.0f);
+                    }
+                } while (nFieldsLeft);
+            }
         }
-      }
     }
-
-    
-
-
+    digitalWrite(PANIC_LED, LOW);
 }
+
 
