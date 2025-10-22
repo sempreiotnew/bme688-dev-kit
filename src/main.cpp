@@ -104,57 +104,62 @@ void setup(void) {
   Serial.println("id,millis,gas_index,mes_index,temperature,pressure,humidity,gas_resistance,status");
 }
 
-void forcedSequential(){
+void forcedSequential() {
   uint8_t nFieldsLeft = 0;
 
-    if ((millis() - lastLogged) >= MEAS_DUR) {
-        digitalWrite(PANIC_LED, HIGH);
-        lastLogged = millis();
+  if ((millis() - lastLogged) >= MEAS_DUR) {
+    digitalWrite(PANIC_LED, HIGH);
+    lastLogged = millis();
 
-        for (uint8_t i = 0; i < 6; i++) {
-            // Trigger one forced-mode measurement
-            bme[i].setOpMode(BME68X_FORCED_MODE);
+    // Run sequentially with enough delay for each sensor
+    uint8_t sensors[] = {3, 1, 5, 6};
+    for (uint8_t k = 0; k < 4; k++) {
+      uint8_t idx = sensors[k];
+      bme[idx].setOpMode(BME68X_FORCED_MODE);
+      delayMicroseconds(bme[idx].getMeasDur()); // wait for this measurement
 
-            if (bme[i].fetchData()) {
-                do {
-                    nFieldsLeft = bme[i].getData(sensorData[i]);
-                    if (sensorData[i].status == NEW_GAS_MEAS) {
-                        logSerial(sensorData[i], sensorData[i].gas_index,
-                                  bme[i].getUniqueId(), i, 0.0f);
-                    }
-                } while (nFieldsLeft);
-            }
-        }
+      if (bme[idx].fetchData()) {
+        do {
+          nFieldsLeft = bme[idx].getData(sensorData[idx]);
+          if (sensorData[idx].status == NEW_GAS_MEAS) {
+            logSerial(sensorData[idx], sensorData[idx].gas_index,
+                      bme[idx].getUniqueId(), idx, 0.0f);
+          }
+        } while (nFieldsLeft);
+      }
     }
-    digitalWrite(PANIC_LED, LOW);
+  }
+
+  digitalWrite(PANIC_LED, LOW);
 }
 
-void forcedSleep(){
-    bme68xData data;
-    
-    setSleepMode(bme[6]);
-    setSleepMode(bme[7]);
-        
-        // delay(STABILIZATION_DELAY_MS);
-        delay(30000);
 
-    for(int i = 6; i <= 7; i++){
-        
-        
-        setForcedMode(bme[i]);
-        // setParallelModeHP354(bme);
-        delayMicroseconds(bme[i].getMeasDur());
+void forcedSleep() {
+  bme68xData data;
+  uint8_t sensors[] = {0, 7, 2, 4};
 
-        // Warm up: do 5-10 forced measurements
-        for (int j=0; j < 10; j++) {
-            delayMicroseconds(bme[i].getMeasDur());
-            if (bme[i].fetchData()) bme[i].getData(data);
-            setForcedMode(bme[i]); // trigger next forced measurement
-            logSerial(data, data.gas_index, bme[i].getUniqueId(), 100, 0.0f);
-        }
+  
+
+  for (uint8_t k = 0; k < 4; k++) {
+    uint8_t idx = sensors[k];
+    setForcedMode(bme[idx]);
+    delayMicroseconds(bme[idx].getMeasDur());
+
+    for (int j = 0; j < 10; j++) {
+      if (bme[idx].fetchData()) bme[idx].getData(data);
+      setForcedMode(bme[idx]);
+      logSerial(data, data.gas_index, bme[idx].getUniqueId(), 100, 0.0f);
     }
-        
+  }
+
+  // Set all in sleep mode first
+  for (uint8_t k = 0; k < 4; k++) {
+    setSleepMode(bme[sensors[k]]);
+  }
+
+  delay(10000); // 30 seconds between cycles
 }
+
 
 void loop(void) {
     // forcedSequential();
