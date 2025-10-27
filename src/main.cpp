@@ -12,6 +12,7 @@
 /* measurement duration */
 #define MEAS_DUR 140
 #define NEW_GAS_MEAS (BME68X_GASM_VALID_MSK | BME68X_HEAT_STAB_MSK | BME68X_NEW_DATA_MSK)
+#define STABILIZATION_COUNTER 10
 
 /* Declaration of variables */
 Bme68x bme[N_KIT_SENS];
@@ -21,9 +22,21 @@ uint32_t lastLogged = 0;
 
 TaskHandle_t taskSequentialHandle = NULL;
 TaskHandle_t taskSleepHandle = NULL;
+bool isStable = false;
+float baselines[] = {0.0f, 0.0f, 0.0f, 0.0f};
+struct SensorData {
+  uint8_t gas_index;
+  float baseline;
+  boolean sleep;
+};
+
+SensorData sensors_data[4];
+
 
 void forcedSequential();
 void forcedSleep();
+void stabilize();
+
 
 void taskSequential(void *pvParameters) {
   for (;;) {  // infinite loop
@@ -34,6 +47,11 @@ void taskSequential(void *pvParameters) {
 
 void taskSleep(void *pvParameters) {
   for (;;) {
+    if(!isStable){
+      stabilize();
+      isStable = true;
+    }
+    
     forcedSleep();
     vTaskDelay(pdMS_TO_TICKS(10));
   }
@@ -73,14 +91,6 @@ void setup(void) {
     
   }
 
-  // for (uint8_t i = 0; i < 7; i++) {
-  //   setForcedModeParameters(bme[i], BME68X_OS_1X, BME68X_OS_1X, BME68X_OS_1X);
-  // }
-
-  // for(uint8_t i = 6; i <= 7; i++){
-  //       setForcedMode(bme[i]);
-  // }
-
   setForcedModeParameters(bme[1], BME68X_OS_1X, BME68X_OS_1X, BME68X_OS_1X);
   setForcedModeParameters(bme[3], BME68X_OS_1X, BME68X_OS_1X, BME68X_OS_1X);
   setForcedModeParameters(bme[5], BME68X_OS_1X, BME68X_OS_1X, BME68X_OS_1X);
@@ -113,6 +123,20 @@ void setup(void) {
   Serial.println("id,millis,gas_index,mes_index,temperature,pressure,humidity,gas_resistance,status");
 }
 
+float getDropPercentage(float R, float baseline){
+    if (R <= 0 || baseline <= 0) return 0.0f; // safety check
+
+    float dropPercent = 0;
+    dropPercent = (baseline - R) / baseline ;
+
+    if(dropPercent > 0) {
+        return dropPercent * 100;
+    } else {
+        return 0.0f;
+    }
+    
+}
+
 void forcedSequential() {
   uint8_t nFieldsLeft = 0;
 
@@ -121,7 +145,7 @@ void forcedSequential() {
     lastLogged = millis();
 
     // Run sequentially with enough delay for each sensor
-    uint8_t sensors[] = {3, 1, 5, 6};
+    uint8_t sensors[] = {0, 1, 2, 3};
     for (uint8_t k = 0; k < 4; k++) {
       uint8_t idx = sensors[k];
       bme[idx].setOpMode(BME68X_FORCED_MODE);
@@ -142,10 +166,29 @@ void forcedSequential() {
   digitalWrite(PANIC_LED, LOW);
 }
 
+void forcedSequentialParam(Bme68x& bme){
+  uint8_t nFieldsLeft = 0;
+  bme68xData data;
+        
+    bme.setOpMode(BME68X_FORCED_MODE);
+    delayMicroseconds(bme.getMeasDur()); // wait for this measurement
+
+    if (bme.fetchData()) {
+      do {
+        nFieldsLeft = bme.getData(data);
+        if (data.status == NEW_GAS_MEAS) {
+          logSerial(data, data.gas_index,
+                    bme.getUniqueId(), 99, 0.0f);
+        }
+      } while (nFieldsLeft);
+    }
+  }    
+
 
 void forcedSleep() {
+  
   bme68xData data;
-  uint8_t sensors[] = {0, 7, 2, 4};
+  uint8_t sensors[] = {4, 5, 6, 7};
 
   // Set all in sleep mode first
   for (uint8_t k = 0; k < 4; k++) {
@@ -155,6 +198,7 @@ void forcedSleep() {
   delay(30000); // 30 seconds between cycles
 
   for (uint8_t k = 0; k < 4; k++) {
+
     uint8_t idx = sensors[k];
     setForcedMode(bme[idx]);
     delayMicroseconds(bme[idx].getMeasDur());
@@ -164,13 +208,42 @@ void forcedSleep() {
       setForcedMode(bme[idx]);
       logSerial(data, data.gas_index, bme[idx].getUniqueId(), idx, 0.0f);
     }
+
+      float drop = getDropPercentage(data.gas_resistance, sensors_data[k].baseline);
+      
+      if(drop >= 10){
+        sensors_data[k].sleep = false;
+      } else {
+        sensors_data[k].baseline = data.gas_resistance;
+        sensors_data[k].gas_index = sensors[k];
+        sensors_data[k].sleep = true;
+      }
+      
   }
 }
 
+void stabilize(){
+  bme68xData data;
 
-void loop(void) {
-    // forcedSequential();
-    // forcedSleep();
+  uint8_t sensors[] = {4, 5, 6, 7};
+
+  for (int counter = 0; counter < STABILIZATION_COUNTER; counter++){
+    for (uint8_t k = 0; k < 4; k++) {
+      delayMicroseconds(bme[sensors[k]].getMeasDur()); // wait for measurement
+      if (bme[sensors[k]].fetchData()) {
+          bme[sensors[k]].getData(data);
+          logSerial(data, data.gas_index, bme[sensors[k]].getUniqueId(), 100, 0.0f);
+      }
+      setForcedMode(bme[sensors[k]]); // trigger next forced measurement
+      sensors_data[k].baseline = data.gas_resistance;
+      sensors_data[k].gas_index = sensors[k];
+      sensors_data[k].sleep = true;
+    }
+  }
+  
+  
 }
+
+void loop(void) { }
 
 
